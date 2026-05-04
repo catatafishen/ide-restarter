@@ -1,0 +1,21 @@
+<idea-plugin>
+  <id>com.github.ide-restarter</id>
+  <name>IDE Restarter</name>
+  <vendor>catatafishen</vendor>
+
+  <description><![CDATA[
+    Exposes a simple HTTP endpoint on localhost that triggers the IDE's built-in
+    "Restart IDE" action. Other plugins or external tools (scripts, run configs)
+    can POST to <code>http://localhost:&lt;port&gt;/api/ide-restarter/restart</code>
+    to restart the IDE programmatically.
+  ]]></description>
+
+  <depends>com.intellij.modules.platform</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationService
+        serviceImplementation="com.github.iderestarter.RestartEndpointService"/>
+    <postStartupActivity
+        implementation="com.github.iderestarter.RestartEndpointStartupActivity"/>
+  </extensions>
+</idea-plugin>
