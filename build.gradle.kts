@@ -84,50 +84,57 @@ tasks.register("deployToMainIde") {
     }
 }
 
+/** Finds (or creates) the plugin install directory for first-time and subsequent installs. */
 fun detectPluginInstallDir(): File {
     val home = System.getProperty("user.home")
-    val pluginDirNames = listOf("ide-restarter")
+    val pluginName = "ide-restarter"
 
+    fun ideaDirs(base: File): List<File> =
+        (base.listFiles() ?: emptyArray())
+            .filter { it.isDirectory && it.name.startsWith("IntelliJIdea") }
+            .sortedByDescending { it.name }
+
+    // 1. Toolbox per-IDE data dir: ~/.local/share/JetBrains/IntelliJIdea*/<plugin>
     val dataBase = File(home, ".local/share/JetBrains")
-    if (dataBase.exists()) {
-        val found = dataBase.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("IntelliJIdea") }
-            ?.sortedByDescending { it.name }
-            ?.firstNotNullOfOrNull { ideDir ->
-                pluginDirNames.map { ideDir.resolve(it) }.firstOrNull { it.exists() }
-            }
-        if (found != null) return found
+    val dataDirs = if (dataBase.exists()) ideaDirs(dataBase) else emptyList()
+    dataDirs.forEach { ideDir ->
+        val candidate = ideDir.resolve(pluginName)
+        if (candidate.exists()) return candidate
     }
 
+    // 2. Toolbox app-level plugins: ~/.local/share/JetBrains/Toolbox/apps/.../plugins/<plugin>
     val toolboxBase = File(home, ".local/share/JetBrains/Toolbox/apps")
     if (toolboxBase.exists()) {
-        val found = toolboxBase.walkTopDown().maxDepth(3)
+        toolboxBase.walkTopDown().maxDepth(3)
             .filter { it.isDirectory && it.name == "plugins" }
-            .firstNotNullOfOrNull { pluginsDir ->
-                pluginDirNames.map { File(pluginsDir, it) }.firstOrNull { it.exists() }
+            .forEach { pluginsDir ->
+                val candidate = File(pluginsDir, pluginName)
+                if (candidate.exists()) return candidate
             }
-        if (found != null) return found
     }
 
+    // 3. ~/.config/JetBrains/IntelliJIdea*/plugins/<plugin>
     val configBase = File(home, ".config/JetBrains")
-    if (configBase.exists()) {
-        val found = configBase.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("IntelliJIdea") }
-            ?.sortedByDescending { it.name }
-            ?.firstNotNullOfOrNull { ideDir ->
-                val pluginsDir = File(ideDir, "plugins")
-                pluginDirNames.map { File(pluginsDir, it) }.firstOrNull { it.exists() }
-            }
-        if (found != null) return found
+    val configDirs = if (configBase.exists()) ideaDirs(configBase) else emptyList()
+    configDirs.forEach { ideDir ->
+        val candidate = File(ideDir, "plugins/$pluginName")
+        if (candidate.exists()) return candidate
     }
 
-    error(
-        "Cannot find plugin install directory. Checked:\n" +
-        "  • ~/.local/share/JetBrains/IntelliJIdea*/{${pluginDirNames.joinToString(", ")}}\n" +
-        "  • ~/.local/share/JetBrains/Toolbox/apps/*/plugins/{${pluginDirNames.joinToString(", ")}}\n" +
-        "  • ~/.config/JetBrains/IntelliJIdea*/plugins/{${pluginDirNames.joinToString(", ")}}\n" +
-        "Make sure IntelliJ is running and the plugin is installed."
-    )
+    // Nothing installed yet — create in the newest IDE dir we can find.
+    // Prefer ~/.local/share/JetBrains/IntelliJIdea* (Toolbox per-IDE data),
+    // fall back to ~/.config/JetBrains/IntelliJIdea*/plugins.
+    val newInstallDir = dataDirs.firstOrNull()?.resolve(pluginName)
+        ?: configDirs.firstOrNull()?.let { File(it, "plugins/$pluginName") }
+        ?: error(
+            "Cannot find any IntelliJIdea* directory to install into. Checked:\n" +
+                    "  • ~/.local/share/JetBrains/IntelliJIdea*/\n" +
+                    "  • ~/.config/JetBrains/IntelliJIdea*/plugins/\n" +
+                    "Make sure IntelliJ IDEA is installed."
+        )
+
+    logger.lifecycle("📁 First install — creating $newInstallDir")
+    return newInstallDir
 }
 
 tasks {
